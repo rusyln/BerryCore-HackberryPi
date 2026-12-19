@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Fixed overlap between the Hardware panel heading, CPU temperature readout, and fan mode controls by reserving title and control spacing.
+
 ## 1.2.0
 
 - Replaced the fan speed slider with touch-friendly SMART, ECO, and TURBO presets with custom fan icons.

@@ -57,8 +57,10 @@ class MainWindow(QMainWindow):
     def _build_detail(self,title):
         page=QWidget(); v=QVBoxLayout(page); v.setContentsMargins(0,0,0,0); panel=HudPanel(title+' / LIVE DIAGNOSTICS'); pl=QVBoxLayout(panel); pl.addSpacing(22); scroll=QScrollArea(); scroll.setWidgetResizable(True); inner=QWidget(); grid=QGridLayout(inner); grid.setColumnStretch(1,1); self.page_labels.append((title,grid)); scroll.setWidget(inner); pl.addWidget(scroll,1)
         if title == 'HARDWARE':
-            fan_panel=HudPanel('FAN CONTROL / CPU THERMAL'); fl=QVBoxLayout(fan_panel)
-            self.fan_temp_label=QLabel('CPU TEMPERATURE  N/A'); self.fan_label=QLabel('FAN  NOT DETECTED'); self.fan_status=QLabel('Standard Linux hwmon PWM control is required.')
+            fan_panel=HudPanel('FAN CONTROL / CPU THERMAL'); fan_panel.setMinimumHeight(205)
+            fl=QVBoxLayout(fan_panel); fl.setContentsMargins(12,30,12,10); fl.setSpacing(6)
+            self.fan_temp_label=QLabel('CPU TEMPERATURE  N/A'); self.fan_temp_label.setStyleSheet('color:#76FF85;font-weight:bold')
+            self.fan_label=QLabel('FAN  NOT DETECTED'); self.fan_status=QLabel('Standard Linux hwmon PWM control is required.'); self.fan_status.setWordWrap(True)
             mode_row=QHBoxLayout(); self.fan_mode_group=QButtonGroup(self); self.fan_mode_group.setExclusive(True); self.fan_mode_buttons={}
             for mode in ('SMART','ECO','TURBO'):
                 button=FanModeButton(mode); button.setEnabled(False); button.clicked.connect(lambda checked=False,m=mode:self._apply_fan_mode(m)); self.fan_mode_group.addButton(button); self.fan_mode_buttons[mode]=button; mode_row.addWidget(button)
