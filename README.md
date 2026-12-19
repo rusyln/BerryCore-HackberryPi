@@ -2,15 +2,16 @@
 
 **A lightweight hardware monitoring HUD for Hackberry Pi and Linux.** BerryCore reads local system interfaces and renders a square cyber-industrial console with five live screens. It works offline, does not require root, and does not send telemetry anywhere.
 
-> v1.0.0 · Python 3 · PyQt5 · Linux
+> v1.2.1 · Python 3 · PyQt5 · Linux
 
 ## Features
 
 - Live CPU utilization and frequency, memory and root filesystem usage, network byte-counter rates, uptime, and detected temperature/battery information.
 - Overview, Hardware, Network, Storage, and System screens, plus demo mode for desktop development.
-- Read-only procfs, sysfs, and psutil monitoring; optional `iw` lookup for the connected SSID.
+- Local procfs, sysfs, and psutil monitoring; only explicit fan mode selections write to the fan control interface.
 - Keyboard shortcuts, touchscreen-sized navigation targets, windowed mode, and fullscreen mode.
 - CPU temperature readout and SMART, ECO, and TURBO fan modes when the CM5 cooling-fan driver exposes its PWM control.
+- Hardware identity labels wrap cleanly on the small square display; CPU temperature and fan controls have separate space.
 - XDG settings location and Linux desktop launcher installer.
 
 ## Compatibility
@@ -26,9 +27,11 @@ No claim of physical CM5 validation is made. Device information is discovered at
 
 ## Install
 
-On Debian/Kali Linux, from a cloned checkout:
+On Debian/Kali Linux:
 
 ```bash
+git clone https://github.com/rusyln/BerryCore-HackberryPi.git
+cd BerryCore-HackberryPi
 chmod +x install.sh
 ./install.sh
 ```
@@ -59,6 +62,18 @@ berrycore --diagnostics
 
 `--demo` deliberately supplies simulated readings and shows a DEMO badge. It is never selected automatically.
 
+## Fan modes
+
+On the **Hardware** screen, use the fan-icon buttons:
+
+| Mode | Behavior |
+|---|---|
+| SMART | Returns fan control to the Linux thermal policy |
+| ECO | Sets a fixed 45% PWM duty |
+| TURBO | Sets a fixed 100% PWM duty |
+
+These controls require the CM5 `cooling_fan` driver and writable PWM sysfs permissions. BerryCore does not probe I²C addresses or control unrelated PWM devices. The original fan mode is restored when the app exits after a mode change. CPU temperature is shown in Overview and Hardware. A missing fan interface is shown as unavailable.
+
 ## Controls
 
 | Key | Action |
@@ -72,11 +87,11 @@ berrycore --diagnostics
 
 ## Configuration and privacy
 
-Settings are stored at `~/.config/berrycore/settings.json`; defaults are in `src/berrycore/config/defaults.json`. Automatic startup is off. Monitoring is local and read-only. Reports, network configuration changes, analytics, and uploads are not implemented in this initial release. Full serial, MAC, and address reporting is not emitted.
+Settings defaults are in `src/berrycore/config/defaults.json`; automatic startup is off. Monitoring runs locally. Hardware reads are read-only; fan mode changes are explicit local writes requested by the user. BerryCore does not alter network configuration, collect analytics, or upload telemetry. System report export is not implemented. Full serial, MAC, and address reporting is not emitted.
 
 ## Known limits
 
-Fan modes target the CM5 platform `cooling_fan` hwmon device when the kernel exposes it. SMART selects the driver's automatic thermal control, ECO uses fixed 45% PWM, and TURBO uses fixed 100% PWM. BerryCore does not guess I²C addresses or protocols. Fan control may be unavailable or denied by permissions on a particular installation. The app restores the controller mode it observed at startup when it exits after changing modes. Other advanced fields (GPU clocks/driver, throttling flags, Wi-Fi signal/channel/frequency, per-device physical storage and disk I/O rates, report export, and settings UI) depend on platform-specific interfaces and are not yet implemented. The UI has not been physically checked for 720×720 readability on Hackberry Pi hardware. Qt5 is required; install it through the distro package on ARM systems.
+Fan control may be unavailable or denied by permissions on a particular installation. The app restores the controller mode it observed at startup when it exits after changing modes. Other advanced fields (GPU clocks/driver, throttling flags, Wi-Fi signal/channel/frequency, per-device physical storage and disk I/O rates, report export, and settings UI) depend on platform-specific interfaces and are not yet implemented. The UI has not been physically checked for 720×720 readability on Hackberry Pi hardware. Qt5 is required; install it through the distro package on ARM systems.
 
 ## Development
 
