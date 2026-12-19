@@ -1,17 +1,18 @@
 # BerryCore
 
-**A lightweight hardware monitoring HUD for Hackberry Pi and Linux.** BerryCore reads local system interfaces and renders a square cyber-industrial console with five live screens. It works offline, does not require root, and does not send telemetry anywhere.
+**A lightweight hardware monitoring HUD for Hackberry Pi and Linux.** BerryCore reads local system interfaces and renders a square cyber-industrial console with six screens. It works offline for monitoring, does not require root for ordinary use, and does not send telemetry anywhere.
 
-> v1.2.1 · Python 3 · PyQt5 · Linux
+> v1.3.0 · Python 3 · PyQt5 · Linux
 
 ## Features
 
 - Live CPU utilization and frequency, memory and root filesystem usage, network byte-counter rates, uptime, and detected temperature/battery information.
-- Overview, Hardware, Network, Storage, and System screens, plus demo mode for desktop development.
+- Overview, Hardware, Network, Storage, System, and Apps screens, plus demo mode for desktop development.
 - Local procfs, sysfs, and psutil monitoring; only explicit fan mode selections write to the fan control interface.
 - Keyboard shortcuts, touchscreen-sized navigation targets, windowed mode, and fullscreen mode.
 - CPU temperature readout and SMART, ECO, and TURBO fan modes when the CM5 cooling-fan driver exposes its PWM control.
 - Hardware identity labels wrap cleanly on the small square display; CPU temperature and fan controls have separate space.
+- SSID show/hide, a network time-sync action, a login startup toggle, and an APT app installer for Telegram Desktop.
 - XDG settings location and Linux desktop launcher installer.
 
 ## Compatibility
@@ -74,6 +75,14 @@ On the **Hardware** screen, use the fan-icon buttons:
 
 These controls require the CM5 `cooling_fan` driver and writable PWM sysfs permissions. BerryCore does not probe I²C addresses or control unrelated PWM devices. The original fan mode is restored when the app exits after a mode change. CPU temperature is shown in Overview and Hardware. A missing fan interface is shown as unavailable.
 
+## Network, clock, and apps
+
+SSID is hidden in the Network Link panel until **SHOW SSID** is selected; the Network screen has the same toggle. **System → Sync Clock From Network** enables the system NTP service through a graphical authorization prompt when available. The clock display uses the device's current local time and timezone.
+
+The **Apps** screen can install or launch Telegram Desktop using configured APT repositories. The package is listed in Kali's [package tracker](https://pkg.kali.org/pkg/telegram-desktop). Installation requires `apt-get`, `pkexec`, network access, and administrator approval. BerryCore does not update repositories or upgrade the OS automatically.
+
+In **System → Startup**, turn on **Start BerryCore automatically when I log in** to create a user-local XDG autostart entry. It is off by default.
+
 ## Controls
 
 | Key | Action |
@@ -84,14 +93,15 @@ These controls require the CM5 `cooling_fan` driver and writable PWM sysfs permi
 | F11 | Toggle fullscreen |
 | Escape | Leave fullscreen |
 | Ctrl+Q | Exit |
+| 6 | Apps |
 
 ## Configuration and privacy
 
-Settings defaults are in `src/berrycore/config/defaults.json`; automatic startup is off. Monitoring runs locally. Hardware reads are read-only; fan mode changes are explicit local writes requested by the user. BerryCore does not alter network configuration, collect analytics, or upload telemetry. System report export is not implemented. Full serial, MAC, and address reporting is not emitted.
+Settings are stored at `~/.config/berrycore/settings.json` (or `$XDG_CONFIG_HOME/berrycore/settings.json`); automatic startup is off by default. Monitoring runs locally. Hardware reads are read-only; fan modes, clock synchronization, and package installation are explicit local actions requested by the user. BerryCore does not alter network configuration, collect analytics, or upload telemetry. System report export is not implemented. Full serial, MAC, and address reporting is not emitted.
 
 ## Known limits
 
-Fan control may be unavailable or denied by permissions on a particular installation. The app restores the controller mode it observed at startup when it exits after changing modes. Other advanced fields (GPU clocks/driver, throttling flags, Wi-Fi signal/channel/frequency, per-device physical storage and disk I/O rates, report export, and settings UI) depend on platform-specific interfaces and are not yet implemented. The UI has not been physically checked for 720×720 readability on Hackberry Pi hardware. Qt5 is required; install it through the distro package on ARM systems.
+Fan control and network time synchronization may be unavailable or denied by system policy on a particular installation. The app restores the fan controller mode it observed at startup when it exits after changing modes. Other advanced fields (GPU clocks/driver, throttling flags, Wi-Fi signal/channel/frequency, per-device physical storage and disk I/O rates, report export, and configurable warning thresholds) depend on platform-specific interfaces and are not yet implemented. The UI has not been physically checked for 720×720 readability on Hackberry Pi hardware. Qt5 is required; install it through the distro package on ARM systems.
 
 ## Development
 

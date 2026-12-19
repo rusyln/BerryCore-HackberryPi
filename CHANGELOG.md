@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Fixed device identity overlap by placing the model and SoC/architecture on separate wrapped lines.
+- Added the supplied CPU chip icon and Network Link SSID show/hide controls.
+- Added network time synchronization, a user-login startup toggle, and a curated Telegram Desktop APT install/launch screen.
+
 ## 1.2.1
 
 - Fixed overlap between the Hardware panel heading, CPU temperature readout, and fan mode controls by reserving title and control spacing.

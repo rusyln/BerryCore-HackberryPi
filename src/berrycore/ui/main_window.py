@@ -1,9 +1,11 @@
 """Responsive square-display BerryCore application window."""
 import math, time
 from collections import deque
-from PyQt5.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QStackedWidget,QGridLayout,QScrollArea,QButtonGroup)
-from PyQt5.QtCore import Qt,QTimer
-from PyQt5.QtGui import QFont
+import os, shutil, sys
+from pathlib import Path
+from PyQt5.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QStackedWidget,QGridLayout,QScrollArea,QButtonGroup,QMessageBox,QCheckBox)
+from PyQt5.QtCore import Qt,QTimer,QProcess
+from PyQt5.QtGui import QPixmap
 from .theme import STYLESHEET, ACTIVE, MUTED
 from .widgets.gauges import CircularGauge,SegmentedProgressBar
 from .widgets.panels import HudPanel
@@ -11,6 +13,7 @@ from .widgets.charts import SparklineChart
 from ..core.worker import MonitorWorker
 from ..monitors.fan import set_fan_mode, restore_fan_mode
 from .widgets.fan_modes import FanModeButton
+from ..config.settings import load_settings, save_settings
 
 def fmt_bytes(n):
     if n is None: return 'N/A'
@@ -20,16 +23,17 @@ def fmt_bytes(n):
         v/=1024
 
 class MainWindow(QMainWindow):
-    tabs=['OVERVIEW','HARDWARE','NETWORK','STORAGE','SYSTEM']
+    tabs=['OVERVIEW','HARDWARE','NETWORK','STORAGE','SYSTEM','APPS']
     def __init__(self, demo=False, fullscreen=False, interval=1.0):
         super().__init__(); self.demo=demo; self.started=time.monotonic(); self.data={}; self.cpu_hist=deque(maxlen=60); self.net_hist=deque(maxlen=60)
         self.setWindowTitle('BerryCore'); self.setMinimumSize(540,600); self.resize(720,720); self.setStyleSheet(STYLESHEET)
         root=QWidget(); self.setCentralWidget(root); outer=QVBoxLayout(root); outer.setContentsMargins(14,8,14,8); outer.setSpacing(8)
         bar=QHBoxLayout(); logo=QLabel('▰ BERRYCORE'); logo.setStyleSheet(f'color:{ACTIVE};font-size:18px;font-weight:900'); bar.addWidget(logo); bar.addStretch()
         self.demo_tag=QLabel('DEMO' if demo else 'LIVE'); self.demo_tag.setStyleSheet('color:#FFB020;font-weight:bold'); bar.addWidget(self.demo_tag)
-        self.clock=QLabel(); bar.addSpacing(12); bar.addWidget(self.clock); outer.addLayout(bar)
+        self.clock=QLabel(); self.clock.setStyleSheet('font-family:monospace;font-size:13px;color:#FFFFFF'); bar.addSpacing(12); bar.addWidget(self.clock); outer.addLayout(bar)
         self.pages=QStackedWidget(); outer.addWidget(self.pages,1)
         self.page_labels=[]; self._fan_original_mode=None; self._fan_mode_changed=False; self._fan_initialised=False
+        self.ssid_visible=False; self.ssid_buttons=[]; self.settings=load_settings()
         self._build_overview()
         for title in self.tabs[1:]:
             self._build_detail(title)
@@ -44,18 +48,30 @@ class MainWindow(QMainWindow):
         if fullscreen: self.showFullScreen()
     def _build_overview(self):
         page=QWidget(); v=QVBoxLayout(page); v.setContentsMargins(0,0,0,0); v.setSpacing(8)
-        identity=HudPanel('DEVICE IDENTITY'); row=QHBoxLayout(identity); self.device_label=QLabel('DETECTING HARDWARE'); self.device_label.setStyleSheet('font-size:20px;font-weight:bold;color:#76FF85'); self.soc_label=QLabel('SYSTEM / ARM64'); row.addWidget(self.device_label); row.addStretch(); row.addWidget(self.soc_label); v.addWidget(identity)
-        cpu=HudPanel('CPU TELEMETRY'); cr=QHBoxLayout(cpu); self.gauge=CircularGauge(); cr.addWidget(self.gauge); cv=QVBoxLayout(); self.cpu_model=QLabel('CPU / awaiting telemetry'); self.cpu_model.setStyleSheet('font-size:16px;color:#76FF85'); self.cpu_freq=QLabel('FREQUENCY  N/A'); self.temp=QLabel('THERMAL  N/A'); cv.addWidget(self.cpu_model); cv.addWidget(self.cpu_freq); cv.addWidget(self.temp); self.spark=SparklineChart(); cv.addWidget(self.spark); cr.addLayout(cv,1); v.addWidget(cpu,2)
+        identity=HudPanel('DEVICE IDENTITY'); identity.setMinimumHeight(112); row=QVBoxLayout(identity); row.setContentsMargins(12,30,12,10); row.setSpacing(2)
+        self.device_label=QLabel('DETECTING HARDWARE'); self.device_label.setWordWrap(True); self.device_label.setStyleSheet('font-size:19px;font-weight:bold;color:#76FF85')
+        self.soc_label=QLabel('SYSTEM / ARM64'); self.soc_label.setWordWrap(True); self.soc_label.setStyleSheet('font-size:14px;color:#829489')
+        row.addWidget(self.device_label); row.addWidget(self.soc_label); v.addWidget(identity)
+        cpu=HudPanel('CPU TELEMETRY'); cr=QHBoxLayout(cpu); cr.setContentsMargins(12,30,12,10); self.gauge=CircularGauge(); cr.addWidget(self.gauge); cv=QVBoxLayout(); cpu_header=QHBoxLayout()
+        self.cpu_icon=QLabel(); cpu_icon_path=Path(__file__).parent/'assets'/'icons'/'cpu-chip.png'; pixmap=QPixmap(str(cpu_icon_path))
+        if not pixmap.isNull(): self.cpu_icon.setPixmap(pixmap.scaled(42,42,Qt.KeepAspectRatio,Qt.SmoothTransformation))
+        cpu_header.addWidget(self.cpu_icon); self.cpu_model=QLabel('CPU / awaiting telemetry'); self.cpu_model.setWordWrap(True); self.cpu_model.setStyleSheet('font-size:16px;color:#76FF85'); cpu_header.addWidget(self.cpu_model,1); cv.addLayout(cpu_header)
+        self.cpu_freq=QLabel('FREQUENCY  N/A'); self.temp=QLabel('THERMAL  N/A'); cv.addWidget(self.cpu_freq); cv.addWidget(self.temp); self.spark=SparklineChart(); cv.addWidget(self.spark); cr.addLayout(cv,1); v.addWidget(cpu,2)
         cards=QGridLayout(); self.card_labels={}
         for idx,(name,key) in enumerate([('MEMORY','memory'),('ROOT STORAGE','storage'),('GPU','gpu'),('SYSTEM','system')]):
-            p=HudPanel(name); lay=QVBoxLayout(p); lab=QLabel('AWAITING DATA'); lab.setStyleSheet('font-family:monospace;font-size:14px'); lay.addWidget(lab); self.card_labels[key]=lab; cards.addWidget(p,idx//2,idx%2)
+            p=HudPanel(name); lay=QVBoxLayout(p); lay.setContentsMargins(12,28,12,8); lab=QLabel('AWAITING DATA'); lab.setStyleSheet('font-family:monospace;font-size:14px'); lay.addWidget(lab); self.card_labels[key]=lab; cards.addWidget(p,idx//2,idx%2)
         v.addLayout(cards,2)
-        net=HudPanel('NETWORK LINK'); nr=QHBoxLayout(net); self.network_summary=QLabel('NO TELEMETRY'); nr.addWidget(self.network_summary); v.addWidget(net)
+        net=HudPanel('NETWORK LINK'); net.setMinimumHeight(96); nr=QHBoxLayout(net); nr.setContentsMargins(12,30,12,10); self.network_summary=QLabel('NO TELEMETRY'); self.network_summary.setWordWrap(True); nr.addWidget(self.network_summary,1)
+        self.overview_ssid_toggle=QPushButton('SHOW SSID'); self.overview_ssid_toggle.setCheckable(True); self.overview_ssid_toggle.setMinimumSize(100,48); self.overview_ssid_toggle.toggled.connect(self._set_ssid_visible); self.ssid_buttons.append(self.overview_ssid_toggle); nr.addWidget(self.overview_ssid_toggle); v.addWidget(net)
         self.pages.addWidget(page)
     def _rows(self,title):
         return {'HARDWARE': [('DEVICE','device.model'),('SoC','device.soc'),('Architecture','device.architecture'),('CPU model','cpu.model'),('Logical / physical cores','cpu.cores'),('CPU frequency','cpu.frequency_mhz'),('Maximum frequency','cpu.maximum_frequency_mhz'),('Temperature','cpu.temperature_c'),('RAM total','memory.total_bytes'),('RAM available','memory.available_bytes'),('Battery','battery.percentage')], 'NETWORK':[('Interfaces','network.interfaces'),('Wi-Fi SSID','network.ssid'),('IPv4','network.ip_address'),('Download','network.download_bps'),('Upload','network.upload_bps'),('Received total','network.received_bytes'),('Transmitted total','network.transmitted_bytes')], 'STORAGE':[('Root filesystem','storage.0.mount'),('Capacity','storage.0.total_bytes'),('Used','storage.0.used_bytes'),('Available','storage.0.available_bytes'),('Utilization','storage.0.usage_percent')], 'SYSTEM':[('Hostname','system.hostname'),('Distribution','system.os'),('Kernel','system.kernel'),('Architecture','system.architecture'),('Uptime','system.uptime_seconds'),('Timestamp','system.timestamp')]}[title]
     def _build_detail(self,title):
+        if title == 'APPS':
+            self._build_apps_screen(); return
         page=QWidget(); v=QVBoxLayout(page); v.setContentsMargins(0,0,0,0); panel=HudPanel(title+' / LIVE DIAGNOSTICS'); pl=QVBoxLayout(panel); pl.addSpacing(22); scroll=QScrollArea(); scroll.setWidgetResizable(True); inner=QWidget(); grid=QGridLayout(inner); grid.setColumnStretch(1,1); self.page_labels.append((title,grid)); scroll.setWidget(inner); pl.addWidget(scroll,1)
+        if title == 'NETWORK':
+            self.network_ssid_toggle=QPushButton('SHOW SSID'); self.network_ssid_toggle.setCheckable(True); self.network_ssid_toggle.setMinimumHeight(48); self.network_ssid_toggle.toggled.connect(self._set_ssid_visible); self.ssid_buttons.append(self.network_ssid_toggle); pl.insertWidget(1,self.network_ssid_toggle)
         if title == 'HARDWARE':
             fan_panel=HudPanel('FAN CONTROL / CPU THERMAL'); fan_panel.setMinimumHeight(205)
             fl=QVBoxLayout(fan_panel); fl.setContentsMargins(12,30,12,10); fl.setSpacing(6)
@@ -65,6 +81,15 @@ class MainWindow(QMainWindow):
             for mode in ('SMART','ECO','TURBO'):
                 button=FanModeButton(mode); button.setEnabled(False); button.clicked.connect(lambda checked=False,m=mode:self._apply_fan_mode(m)); self.fan_mode_group.addButton(button); self.fan_mode_buttons[mode]=button; mode_row.addWidget(button)
             fl.addWidget(self.fan_temp_label); fl.addWidget(self.fan_label); fl.addLayout(mode_row); fl.addWidget(self.fan_status); pl.addWidget(fan_panel)
+        if title == 'SYSTEM':
+            time_panel=HudPanel('DATE / TIME'); tl=QVBoxLayout(time_panel); tl.setContentsMargins(12,30,12,12)
+            self.system_time_label=QLabel('LOCAL TIME  '+time.strftime('%Y-%m-%d %H:%M:%S')); self.system_time_label.setStyleSheet('font-family:monospace;color:#76FF85;font-size:16px')
+            self.time_sync_button=QPushButton('SYNC CLOCK FROM NETWORK'); self.time_sync_button.setMinimumHeight(48); self.time_sync_button.clicked.connect(self._sync_clock)
+            self.time_sync_status=QLabel('Uses system authorization if required.'); self.time_sync_status.setWordWrap(True)
+            tl.addWidget(self.system_time_label); tl.addWidget(self.time_sync_button); tl.addWidget(self.time_sync_status); pl.addWidget(time_panel)
+            startup_panel=HudPanel('STARTUP'); sl=QVBoxLayout(startup_panel); sl.setContentsMargins(12,30,12,12)
+            self.autostart_toggle=QCheckBox('Start BerryCore automatically when I log in'); self.autostart_toggle.setMinimumHeight(48); self.autostart_toggle.setChecked(bool(self.settings.get('auto_start',False))); self.autostart_toggle.setEnabled(not self.demo); self.autostart_toggle.toggled.connect(self._set_autostart)
+            sl.addWidget(self.autostart_toggle); pl.addWidget(startup_panel)
         v.addWidget(panel); self.pages.addWidget(page)
     def _value(self,key):
         cur=self.data
@@ -109,7 +134,7 @@ class MainWindow(QMainWindow):
         self.card_labels['storage'].setText(f"{stor.get('usage_percent',0):.0f}% USED\n{fmt_bytes(stor.get('used_bytes'))} / {fmt_bytes(stor.get('total_bytes'))}")
         self.card_labels['gpu'].setText(f"{data.get('gpu',{}).get('model') or 'GPU N/A'}\nFREQUENCY N/A")
         self.card_labels['system'].setText(f"UPTIME {self._uptime(data.get('system',{}).get('uptime_seconds'))}\n{data.get('system',{}).get('os') or 'OS N/A'}")
-        self.network_summary.setText(f"{net.get('ssid') or ', '.join(net.get('interfaces') or []) or 'NO LINK'}     ↓ {fmt_bytes(net.get('download_bps'))}/s     ↑ {fmt_bytes(net.get('upload_bps'))}/s")
+        self._refresh_network_summary()
         self._populate_detail()
     def _populate_detail(self):
         for title,grid in self.page_labels:
@@ -117,6 +142,7 @@ class MainWindow(QMainWindow):
                 item=grid.takeAt(0); w=item.widget(); w and w.deleteLater()
             for i,(label,key) in enumerate(self._rows(title)):
                 value=self._value(key)
+                if key == 'network.ssid' and value and not self.ssid_visible: value='••••••••'
                 if key == 'cpu.temperature_c' and isinstance(value,(int,float)): value=f'{value:.1f} °C'
                 elif key.endswith('_bytes'): value=fmt_bytes(value)
                 elif key.endswith('_mhz') and isinstance(value,(int,float)): value=f'{value:.1f} MHz'
@@ -131,7 +157,94 @@ class MainWindow(QMainWindow):
     def _uptime(s):
         if s is None:return 'N/A'
         return f'{int(s//3600)}h {int(s%3600//60)}m'
-    def _tick_clock(self): self.clock.setText(time.strftime('%H:%M:%S'))
+    def _tick_clock(self):
+        now=time.strftime('%Y-%m-%d  %H:%M:%S %Z')
+        self.clock.setText(now)
+        if hasattr(self,'system_time_label'): self.system_time_label.setText('LOCAL TIME  '+now)
+    def _set_ssid_visible(self,visible):
+        self.ssid_visible=bool(visible)
+        for button in self.ssid_buttons:
+            button.blockSignals(True); button.setChecked(self.ssid_visible); button.setText('HIDE SSID' if self.ssid_visible else 'SHOW SSID'); button.blockSignals(False)
+        self._refresh_network_summary(); self._populate_detail()
+    def _refresh_network_summary(self):
+        network=self.data.get('network',{})
+        ssid=network.get('ssid')
+        if ssid and not self.ssid_visible: ssid='••••••••'
+        link=ssid or ', '.join(network.get('interfaces') or []) or 'NO LINK'
+        self.network_summary.setText(f"{link}     ↓ {fmt_bytes(network.get('download_bps'))}/s     ↑ {fmt_bytes(network.get('upload_bps'))}/s")
+    def _build_apps_screen(self):
+        page=QWidget(); layout=QVBoxLayout(page); layout.setContentsMargins(0,0,0,0)
+        panel=HudPanel('KALI / DEBIAN APPLICATIONS'); panel_layout=QVBoxLayout(panel); panel_layout.setContentsMargins(12,30,12,12); panel_layout.setSpacing(10)
+        intro=QLabel('Install selected applications from your configured APT repositories. Admin approval may be requested by the system.'); intro.setWordWrap(True); panel_layout.addWidget(intro)
+        app_card=HudPanel('TELEGRAM DESKTOP'); card_layout=QVBoxLayout(app_card); card_layout.setContentsMargins(12,30,12,12); card_layout.setSpacing(8)
+        description=QLabel('Telegram Desktop · package: telegram-desktop'); description.setWordWrap(True); card_layout.addWidget(description)
+        self.telegram_status=QLabel('Checking package status…'); card_layout.addWidget(self.telegram_status)
+        self.telegram_button=QPushButton('CHECKING…'); self.telegram_button.setMinimumHeight(56); self.telegram_button.clicked.connect(self._telegram_action); card_layout.addWidget(self.telegram_button)
+        panel_layout.addWidget(app_card); panel_layout.addStretch(1); layout.addWidget(panel); self.pages.addWidget(page)
+        self._refresh_telegram_state()
+    def _telegram_installed(self):
+        return bool(shutil.which('telegram-desktop'))
+    def _refresh_telegram_state(self):
+        installed=self._telegram_installed()
+        self.telegram_button.setText('LAUNCH TELEGRAM' if installed else 'INSTALL TELEGRAM')
+        self.telegram_status.setText('Installed on this system.' if installed else 'Not installed · available from APT when enabled for this OS.')
+    def _telegram_action(self):
+        if self._telegram_installed():
+            executable=shutil.which('telegram-desktop')
+            if executable: QProcess.startDetached(executable,[])
+            else: self.telegram_status.setText('Telegram is installed but its launcher was not found.')
+            return
+        pkexec=shutil.which('pkexec'); apt_get=shutil.which('apt-get')
+        if not pkexec or not apt_get:
+            self.telegram_status.setText('This installer needs apt-get and pkexec. Use the graphical package manager for this distribution.')
+            return
+        answer=QMessageBox.question(self,'Install Telegram Desktop','Install telegram-desktop from the configured APT repositories? The system will request administrator approval.',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
+        if answer != QMessageBox.Yes: return
+        self.telegram_button.setEnabled(False); self.telegram_status.setText('Waiting for system authorization and APT…')
+        self.app_install_process=QProcess(self); self.app_install_process.setProcessChannelMode(QProcess.MergedChannels)
+        self.app_install_process.readyReadStandardOutput.connect(self._read_install_output)
+        self.app_install_process.finished.connect(self._telegram_install_finished)
+        self.app_install_process.errorOccurred.connect(lambda _error:self.telegram_status.setText('Could not start the package installer.'))
+        self.app_install_process.start(pkexec,[apt_get,'install','-y','--no-install-recommends','telegram-desktop'])
+    def _read_install_output(self):
+        output=bytes(self.app_install_process.readAllStandardOutput()).decode('utf-8','replace').strip()
+        if output: self.telegram_status.setText(output[-220:])
+    def _telegram_install_finished(self,exit_code,_exit_status):
+        self.telegram_button.setEnabled(True); self._refresh_telegram_state()
+        if exit_code == 0 and self._telegram_installed(): self.telegram_status.setText('Telegram Desktop installed. Use LAUNCH TELEGRAM to open it.')
+        elif exit_code != 0: self.telegram_status.setText('Installation did not complete. Check APT sources, network access, and authorization.')
+    def _sync_clock(self):
+        pkexec=shutil.which('pkexec'); timedatectl=shutil.which('timedatectl')
+        if not pkexec or not timedatectl:
+            self.time_sync_status.setText('Network time control is unavailable (pkexec or timedatectl is missing).')
+            return
+        answer=QMessageBox.question(self,'Synchronize system clock','Enable network time synchronization? The system may ask for administrator approval.',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
+        if answer != QMessageBox.Yes: return
+        self.time_sync_button.setEnabled(False); self.time_sync_status.setText('Requesting network time synchronization…')
+        self.time_sync_process=QProcess(self)
+        self.time_sync_process.finished.connect(self._clock_sync_finished)
+        self.time_sync_process.errorOccurred.connect(lambda _error:self._clock_sync_error())
+        self.time_sync_process.start(pkexec,[timedatectl,'set-ntp','true'])
+    def _clock_sync_finished(self,exit_code,_exit_status):
+        self.time_sync_button.setEnabled(True)
+        self.time_sync_status.setText('Network time synchronization enabled.' if exit_code == 0 else 'Could not enable network time sync. Check authorization and the system time service.')
+    def _clock_sync_error(self):
+        self.time_sync_button.setEnabled(True); self.time_sync_status.setText('Could not start the system time service.')
+    def _set_autostart(self,enabled):
+        config_home=Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))
+        autostart_file=config_home/'autostart'/'berrycore.desktop'
+        try:
+            if enabled:
+                autostart_file.parent.mkdir(parents=True,exist_ok=True)
+                executable=shutil.which('berrycore') or str(Path(sys.argv[0]).resolve())
+                executable=executable.replace('\\','\\\\').replace('"','\\"')
+                autostart_file.write_text('[Desktop Entry]\nType=Application\nName=BerryCore\nComment=Hardware monitoring HUD\nExec="'+executable+'"\nTerminal=false\nX-GNOME-Autostart-enabled=true\n',encoding='utf-8')
+            else:
+                autostart_file.unlink(missing_ok=True)
+            self.settings['auto_start']=bool(enabled); save_settings(self.settings)
+        except OSError as exc:
+            self.autostart_toggle.blockSignals(True); self.autostart_toggle.setChecked(not enabled); self.autostart_toggle.blockSignals(False)
+            QMessageBox.warning(self,'Startup setting could not be saved',str(exc))
     def _apply_fan_mode(self,mode):
         if self.demo or not hasattr(self,'fan_mode_buttons') or not self.fan_mode_buttons[mode].isEnabled(): return
         ok,error=set_fan_mode(mode)
@@ -144,7 +257,7 @@ class MainWindow(QMainWindow):
     def _nav_state(self,i):
         for j,b in enumerate(self.nav_buttons): b.setStyleSheet('color:#76FF85;border-bottom:3px solid #76FF85' if i==j else '')
     def keyPressEvent(self,e):
-        if Qt.Key_1<=e.key()<=Qt.Key_5:self.pages.setCurrentIndex(e.key()-Qt.Key_1)
+        if Qt.Key_1<=e.key()<=Qt.Key_6:self.pages.setCurrentIndex(e.key()-Qt.Key_1)
         elif e.key()==Qt.Key_F11:self.showNormal() if self.isFullScreen() else self.showFullScreen()
         elif e.key()==Qt.Key_Escape and self.isFullScreen():self.showNormal()
         elif e.key()==Qt.Key_Q and e.modifiers() & Qt.ControlModifier:self.close()

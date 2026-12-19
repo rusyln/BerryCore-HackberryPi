@@ -1,10 +1,11 @@
 """Validated XDG-backed user settings."""
 import json
+import os
 from pathlib import Path
-from platform import system
 
 DEFAULTS = json.loads((Path(__file__).with_name("defaults.json")).read_text())
-CONFIG_PATH = Path.home() / ".config" / "berrycore" / "settings.json"
+CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+CONFIG_PATH = CONFIG_HOME / "berrycore" / "settings.json"
 
 def load_settings():
     try:
