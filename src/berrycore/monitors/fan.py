@@ -47,20 +47,18 @@ def discover_fan():
     return {'available': False, 'name': None, 'rpm': None, 'pwm': None,
             'percent': None, 'mode': None, 'controllable': False, 'error': None}
 
-def set_fan_percent(percent):
-    """Set the CM5 platform fan to a user-requested manual PWM level.
+FAN_MODES = {'SMART': None, 'ECO': 45, 'TURBO': 100}
 
-    Only writes standard hwmon PWM nodes. Caller must run unprivileged; a
-    permission error is returned to the UI rather than escalating privileges.
-    """
-    percent = int(percent)
-    if not 20 <= percent <= 100:
-        return False, 'Fan speed must be between 20 and 100 percent to avoid stopping the fan.'
+def set_fan_mode(mode):
+    """Apply SMART automatic, ECO 45%, or TURBO 100% CM5 fan operation."""
+    mode = str(mode).upper()
+    if mode not in FAN_MODES:
+        return False, 'Unsupported fan mode.'
     fan = discover_fan()
     if not fan or not fan.get('available'):
-        return False, 'No Linux hwmon PWM fan control was detected.'
+        return False, 'No CM5 cooling_fan control was detected.'
     if not fan.get('controllable'):
-        return False, 'The detected fan does not expose a standard manual PWM control.'
+        return False, 'The detected fan does not expose a supported mode control.'
     pwm_path = Path(fan['pwm_path'])
     enable_path = Path(fan['enable_path'])
     # Keep writes constrained to the known platform driver and its one channel.
@@ -72,8 +70,13 @@ def set_fan_percent(percent):
     if pwm_path.name != 'pwm1' or enable_path.name != 'pwm1_enable':
         return False, 'The fan control path did not pass validation.'
     try:
-        enable_path.write_text('1', encoding='ascii')  # Linux hwmon manual PWM mode.
-        pwm_path.write_text(str(round(percent * 255 / 100)), encoding='ascii')
+        if mode == 'SMART':
+            # hwmon mode 2 returns the fan to the driver's thermal policy.
+            enable_path.write_text('2', encoding='ascii')
+        else:
+            # hwmon mode 1 selects manual PWM before applying the fixed mode.
+            enable_path.write_text('1', encoding='ascii')
+            pwm_path.write_text(str(round(FAN_MODES[mode] * 255 / 100)), encoding='ascii')
     except OSError as exc:
         return False, f'Fan control unavailable: {exc.strerror or exc}.'
     return True, None

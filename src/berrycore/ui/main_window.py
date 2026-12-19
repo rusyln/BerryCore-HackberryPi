@@ -1,7 +1,7 @@
 """Responsive square-display BerryCore application window."""
 import math, time
 from collections import deque
-from PyQt5.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QStackedWidget,QGridLayout,QScrollArea,QSlider)
+from PyQt5.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QStackedWidget,QGridLayout,QScrollArea,QButtonGroup)
 from PyQt5.QtCore import Qt,QTimer
 from PyQt5.QtGui import QFont
 from .theme import STYLESHEET, ACTIVE, MUTED
@@ -9,7 +9,8 @@ from .widgets.gauges import CircularGauge,SegmentedProgressBar
 from .widgets.panels import HudPanel
 from .widgets.charts import SparklineChart
 from ..core.worker import MonitorWorker
-from ..monitors.fan import set_fan_percent, restore_fan_mode
+from ..monitors.fan import set_fan_mode, restore_fan_mode
+from .widgets.fan_modes import FanModeButton
 
 def fmt_bytes(n):
     if n is None: return 'N/A'
@@ -58,9 +59,10 @@ class MainWindow(QMainWindow):
         if title == 'HARDWARE':
             fan_panel=HudPanel('FAN CONTROL / CPU THERMAL'); fl=QVBoxLayout(fan_panel)
             self.fan_temp_label=QLabel('CPU TEMPERATURE  N/A'); self.fan_label=QLabel('FAN  NOT DETECTED'); self.fan_status=QLabel('Standard Linux hwmon PWM control is required.')
-            self.fan_slider=QSlider(Qt.Horizontal); self.fan_slider.setRange(20,100); self.fan_slider.setSingleStep(5); self.fan_slider.setMinimumHeight(48); self.fan_slider.setEnabled(False)
-            self.fan_slider.valueChanged.connect(self._fan_slider_changed); self.fan_slider.sliderReleased.connect(self._apply_fan_speed)
-            fl.addWidget(self.fan_temp_label); fl.addWidget(self.fan_label); fl.addWidget(self.fan_slider); fl.addWidget(self.fan_status); pl.addWidget(fan_panel)
+            mode_row=QHBoxLayout(); self.fan_mode_group=QButtonGroup(self); self.fan_mode_group.setExclusive(True); self.fan_mode_buttons={}
+            for mode in ('SMART','ECO','TURBO'):
+                button=FanModeButton(mode); button.setEnabled(False); button.clicked.connect(lambda checked=False,m=mode:self._apply_fan_mode(m)); self.fan_mode_group.addButton(button); self.fan_mode_buttons[mode]=button; mode_row.addWidget(button)
+            fl.addWidget(self.fan_temp_label); fl.addWidget(self.fan_label); fl.addLayout(mode_row); fl.addWidget(self.fan_status); pl.addWidget(fan_panel)
         v.addWidget(panel); self.pages.addWidget(page)
     def _value(self,key):
         cur=self.data
@@ -91,16 +93,16 @@ class MainWindow(QMainWindow):
                 mode={1:'MANUAL',2:'AUTO',0:'OFF'}.get(fan.get('mode'),'MODE N/A')
                 self.fan_label.setText(f"{fan.get('name') or 'FAN'}  {rpm}  /  {fan.get('percent')}% PWM  /  {mode}")
                 controllable=bool(fan.get('controllable')) and not self.demo
-                self.fan_slider.setEnabled(controllable)
-                if not self.fan_slider.isSliderDown() and fan.get('percent') is not None:
-                    self.fan_slider.blockSignals(True); self.fan_slider.setValue(fan['percent']); self.fan_slider.blockSignals(False)
+                for button in self.fan_mode_buttons.values(): button.setEnabled(controllable)
                 if not self.demo and not self._fan_initialised:
                     self._fan_original_mode=fan.get('mode'); self._fan_initialised=True
-                self.fan_status.setText('Release slider to apply manual PWM speed. Automatic mode is restored when BerryCore exits.' if controllable else 'Fan detected; manual PWM control is unavailable or not permitted.')
+                    if fan.get('mode') == 2: self.fan_mode_buttons['SMART'].setChecked(True)
+                current_mode={1:'MANUAL',2:'SMART AUTO',0:'OFF'}.get(fan.get('mode'),'MODE N/A')
+                self.fan_status.setText(f'{current_mode}. SMART restores temperature control; ECO and TURBO use fixed PWM. Original mode is restored on exit.' if controllable else 'Fan detected; supported control is unavailable or permissions denied.')
             else:
                 self.fan_label.setText('FAN  NOT DETECTED')
-                self.fan_slider.setEnabled(False)
-                self.fan_status.setText('No standard hwmon PWM fan interface detected. I²C devices are not probed.')
+                for button in self.fan_mode_buttons.values(): button.setEnabled(False)
+                self.fan_status.setText('CM5 cooling_fan interface not detected. I²C devices are not probed.')
         self.card_labels['memory'].setText(f"{mem.get('usage_percent',0):.0f}% USED\n{fmt_bytes(mem.get('used_bytes'))} / {fmt_bytes(mem.get('total_bytes'))}")
         self.card_labels['storage'].setText(f"{stor.get('usage_percent',0):.0f}% USED\n{fmt_bytes(stor.get('used_bytes'))} / {fmt_bytes(stor.get('total_bytes'))}")
         self.card_labels['gpu'].setText(f"{data.get('gpu',{}).get('model') or 'GPU N/A'}\nFREQUENCY N/A")
@@ -128,17 +130,15 @@ class MainWindow(QMainWindow):
         if s is None:return 'N/A'
         return f'{int(s//3600)}h {int(s%3600//60)}m'
     def _tick_clock(self): self.clock.setText(time.strftime('%H:%M:%S'))
-    def _fan_slider_changed(self,value):
-        if hasattr(self,'fan_label'):
-            fan=self.data.get('fan') or {}; name=fan.get('name') or 'FAN'
-            rpm=f"{fan['rpm']} RPM" if fan.get('rpm') is not None else 'RPM N/A'
-            mode={1:'MANUAL',2:'AUTO',0:'OFF'}.get(fan.get('mode'),'MODE N/A')
-            self.fan_label.setText(f'{name}  {rpm}  /  {value}% TARGET  /  {mode}')
-    def _apply_fan_speed(self):
-        if self.demo or not hasattr(self,'fan_slider') or not self.fan_slider.isEnabled(): return
-        ok,error=set_fan_percent(self.fan_slider.value())
+    def _apply_fan_mode(self,mode):
+        if self.demo or not hasattr(self,'fan_mode_buttons') or not self.fan_mode_buttons[mode].isEnabled(): return
+        ok,error=set_fan_mode(mode)
         self._fan_mode_changed = self._fan_mode_changed or ok
-        self.fan_status.setText(f'PWM set to {self.fan_slider.value()}%.' if ok else error)
+        if ok:
+            self.fan_mode_buttons[mode].setChecked(True)
+            self.fan_status.setText({'SMART':'SMART selected: system thermal control active.','ECO':'ECO selected: fixed 45% PWM.','TURBO':'TURBO selected: fixed 100% PWM.'}[mode])
+        else:
+            self.fan_status.setText(error)
     def _nav_state(self,i):
         for j,b in enumerate(self.nav_buttons): b.setStyleSheet('color:#76FF85;border-bottom:3px solid #76FF85' if i==j else '')
     def keyPressEvent(self,e):

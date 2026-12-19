@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- Replaced the fan speed slider with touch-friendly SMART, ECO, and TURBO presets with custom fan icons.
+- SMART returns control to the kernel thermal policy; ECO uses 45% PWM and TURBO uses 100% PWM.
+
 ## 1.1.1
 
 - Stabilized fan discovery by targeting the CM5 `cooling_fan` platform device instead of selecting arbitrary hwmon PWM channels.

@@ -10,7 +10,7 @@
 - Overview, Hardware, Network, Storage, and System screens, plus demo mode for desktop development.
 - Read-only procfs, sysfs, and psutil monitoring; optional `iw` lookup for the connected SSID.
 - Keyboard shortcuts, touchscreen-sized navigation targets, windowed mode, and fullscreen mode.
-- CPU temperature readout and optional manual fan adjustment when a kernel hwmon PWM driver exposes a supported control.
+- CPU temperature readout and SMART, ECO, and TURBO fan modes when the CM5 cooling-fan driver exposes its PWM control.
 - XDG settings location and Linux desktop launcher installer.
 
 ## Compatibility
@@ -76,7 +76,7 @@ Settings are stored at `~/.config/berrycore/settings.json`; defaults are in `src
 
 ## Known limits
 
-Fan adjustment targets the CM5 platform `cooling_fan` hwmon device when the kernel exposes it; BerryCore does not guess I²C addresses or protocols. Fan control may be unavailable or denied by permissions on a particular installation. Speed is limited to 20–100% to avoid stopping the fan. The app restores the controller mode it observed at startup when it exits after changing speed. Other advanced fields (GPU clocks/driver, throttling flags, Wi-Fi signal/channel/frequency, per-device physical storage and disk I/O rates, report export, and settings UI) depend on platform-specific interfaces and are not yet implemented. The UI has not been physically checked for 720×720 readability on Hackberry Pi hardware. Qt5 is required; install it through the distro package on ARM systems.
+Fan modes target the CM5 platform `cooling_fan` hwmon device when the kernel exposes it. SMART selects the driver's automatic thermal control, ECO uses fixed 45% PWM, and TURBO uses fixed 100% PWM. BerryCore does not guess I²C addresses or protocols. Fan control may be unavailable or denied by permissions on a particular installation. The app restores the controller mode it observed at startup when it exits after changing modes. Other advanced fields (GPU clocks/driver, throttling flags, Wi-Fi signal/channel/frequency, per-device physical storage and disk I/O rates, report export, and settings UI) depend on platform-specific interfaces and are not yet implemented. The UI has not been physically checked for 720×720 readability on Hackberry Pi hardware. Qt5 is required; install it through the distro package on ARM systems.
 
 ## Development
 
