@@ -28,7 +28,9 @@ class MainWindow(QMainWindow):
         self.clock=QLabel(); bar.addSpacing(12); bar.addWidget(self.clock); outer.addLayout(bar)
         self.pages=QStackedWidget(); outer.addWidget(self.pages,1)
         self.page_labels=[]
-        self._build_overview(); self._build_detail('HARDWARE',self.hardware_rows); self._build_detail('NETWORK',self.network_rows); self._build_detail('STORAGE',self.storage_rows); self._build_detail('SYSTEM',self.system_rows)
+        self._build_overview()
+        for title in self.tabs[1:]:
+            self._build_detail(title)
         nav=QHBoxLayout(); self.nav_buttons=[]
         for i,name in enumerate(self.tabs):
             b=QPushButton(name); b.setMinimumHeight(54); b.setFocusPolicy(Qt.StrongFocus); b.clicked.connect(lambda checked=False,j=i:self.pages.setCurrentIndex(j)); nav.addWidget(b); self.nav_buttons.append(b)
@@ -48,12 +50,9 @@ class MainWindow(QMainWindow):
         v.addLayout(cards,2)
         net=HudPanel('NETWORK LINK'); nr=QHBoxLayout(net); self.network_summary=QLabel('NO TELEMETRY'); nr.addWidget(self.network_summary); v.addWidget(net)
         self.pages.addWidget(page)
-    def _build_detail(self,title,row_builder):
-        page=QWidget(); v=QVBoxLayout(page); v.setContentsMargins(0,0,0,0); panel=HudPanel(title+' / LIVE DIAGNOSTICS'); pl=QVBoxLayout(panel); pl.addSpacing(22)
-        scroll=QScrollArea(); scroll.setWidgetResizable(True); inner=QWidget(); grid=QGridLayout(inner); grid.setColumnStretch(1,1); self.page_labels.append((title,grid)); scroll.setWidget(inner); pl.addWidget(scroll); v.addWidget(panel); self.pages.addWidget(page)
     def _rows(self,title):
         return {'HARDWARE': [('DEVICE','device.model'),('SoC','device.soc'),('Architecture','device.architecture'),('CPU model','cpu.model'),('Logical / physical cores','cpu.cores'),('CPU frequency','cpu.frequency_mhz'),('Maximum frequency','cpu.maximum_frequency_mhz'),('Temperature','cpu.temperature_c'),('RAM total','memory.total_bytes'),('RAM available','memory.available_bytes'),('Battery','battery.percentage')], 'NETWORK':[('Interfaces','network.interfaces'),('Wi-Fi SSID','network.ssid'),('IPv4','network.ip_address'),('Download','network.download_bps'),('Upload','network.upload_bps'),('Received total','network.received_bytes'),('Transmitted total','network.transmitted_bytes')], 'STORAGE':[('Root filesystem','storage.0.mount'),('Capacity','storage.0.total_bytes'),('Used','storage.0.used_bytes'),('Available','storage.0.available_bytes'),('Utilization','storage.0.usage_percent')], 'SYSTEM':[('Hostname','system.hostname'),('Distribution','system.os'),('Kernel','system.kernel'),('Architecture','system.architecture'),('Uptime','system.uptime_seconds'),('Timestamp','system.timestamp')]}[title]
-    def _build_detail(self,title,row_builder):
+    def _build_detail(self,title):
         page=QWidget(); v=QVBoxLayout(page); v.setContentsMargins(0,0,0,0); panel=HudPanel(title+' / LIVE DIAGNOSTICS'); pl=QVBoxLayout(panel); pl.addSpacing(22); scroll=QScrollArea(); scroll.setWidgetResizable(True); inner=QWidget(); grid=QGridLayout(inner); grid.setColumnStretch(1,1); self.page_labels.append((title,grid)); scroll.setWidget(inner); pl.addWidget(scroll); v.addWidget(panel); self.pages.addWidget(page)
     def _value(self,key):
         cur=self.data
@@ -65,7 +64,15 @@ class MainWindow(QMainWindow):
         self.data=data; cpu=data.get('cpu',{}); mem=data.get('memory',{}); stor=(data.get('storage') or [{}])[0]; net=data.get('network',{}); device=data.get('device',{})
         usage=cpu.get('usage_percent') or 0; self.gauge.setValue(usage); self.cpu_hist.append(usage); self.spark.setValues(self.cpu_hist)
         self.device_label.setText((device.get('model') or 'LINUX DEVICE').upper()); self.soc_label.setText(f"{device.get('soc') or 'SOC N/A'} / {device.get('architecture') or 'ARCH N/A'}")
-        self.cpu_model.setText(cpu.get('model') or 'CPU MODEL / N/A'); self.cpu_freq.setText(f"FREQUENCY  {cpu.get('frequency_mhz'):.0f} / {cpu.get('maximum_frequency_mhz'):.0f} MHz" if cpu.get('frequency_mhz') and cpu.get('maximum_frequency_mhz') else f"FREQUENCY  {cpu.get('frequency_mhz') or 'N/A'} MHz")
+        self.cpu_model.setText(cpu.get('model') or 'CPU MODEL / N/A')
+        current_freq=cpu.get('frequency_mhz'); max_freq=cpu.get('maximum_frequency_mhz')
+        if current_freq is not None and max_freq is not None:
+            freq_text=f'{current_freq:.0f} / {max_freq:.0f} MHz'
+        elif current_freq is not None:
+            freq_text=f'{current_freq:.0f} MHz / MAX N/A'
+        else:
+            freq_text='N/A'
+        self.cpu_freq.setText(f'FREQUENCY  {freq_text}')
         self.temp.setText('THERMAL  '+(f"{cpu['temperature_c']:.1f} °C" if cpu.get('temperature_c') is not None else 'N/A'))
         self.card_labels['memory'].setText(f"{mem.get('usage_percent',0):.0f}% USED\n{fmt_bytes(mem.get('used_bytes'))} / {fmt_bytes(mem.get('total_bytes'))}")
         self.card_labels['storage'].setText(f"{stor.get('usage_percent',0):.0f}% USED\n{fmt_bytes(stor.get('used_bytes'))} / {fmt_bytes(stor.get('total_bytes'))}")

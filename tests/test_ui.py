@@ -7,4 +7,5 @@ def test_demo_ui_has_five_screens(qtbot):
     window=MainWindow(demo=True)
     qtbot.addWidget(window)
     assert window.pages.count() == 5
+    assert [title for title, _ in window.page_labels] == ['HARDWARE', 'NETWORK', 'STORAGE', 'SYSTEM']
     window.close()
