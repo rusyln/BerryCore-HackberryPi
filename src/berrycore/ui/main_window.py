@@ -1,7 +1,7 @@
 """Responsive square-display BerryCore application window."""
 import math, time
 from collections import deque
-from PyQt5.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QStackedWidget,QGridLayout,QScrollArea,QFrame,QFileDialog,QMessageBox,QApplication)
+from PyQt5.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QStackedWidget,QGridLayout,QScrollArea,QSlider)
 from PyQt5.QtCore import Qt,QTimer
 from PyQt5.QtGui import QFont
 from .theme import STYLESHEET, ACTIVE, MUTED
@@ -9,6 +9,7 @@ from .widgets.gauges import CircularGauge,SegmentedProgressBar
 from .widgets.panels import HudPanel
 from .widgets.charts import SparklineChart
 from ..core.worker import MonitorWorker
+from ..monitors.fan import set_fan_percent, restore_fan_mode
 
 def fmt_bytes(n):
     if n is None: return 'N/A'
@@ -27,7 +28,7 @@ class MainWindow(QMainWindow):
         self.demo_tag=QLabel('DEMO' if demo else 'LIVE'); self.demo_tag.setStyleSheet('color:#FFB020;font-weight:bold'); bar.addWidget(self.demo_tag)
         self.clock=QLabel(); bar.addSpacing(12); bar.addWidget(self.clock); outer.addLayout(bar)
         self.pages=QStackedWidget(); outer.addWidget(self.pages,1)
-        self.page_labels=[]
+        self.page_labels=[]; self._fan_original_mode=None; self._fan_mode_changed=False; self._fan_initialised=False
         self._build_overview()
         for title in self.tabs[1:]:
             self._build_detail(title)
@@ -53,7 +54,14 @@ class MainWindow(QMainWindow):
     def _rows(self,title):
         return {'HARDWARE': [('DEVICE','device.model'),('SoC','device.soc'),('Architecture','device.architecture'),('CPU model','cpu.model'),('Logical / physical cores','cpu.cores'),('CPU frequency','cpu.frequency_mhz'),('Maximum frequency','cpu.maximum_frequency_mhz'),('Temperature','cpu.temperature_c'),('RAM total','memory.total_bytes'),('RAM available','memory.available_bytes'),('Battery','battery.percentage')], 'NETWORK':[('Interfaces','network.interfaces'),('Wi-Fi SSID','network.ssid'),('IPv4','network.ip_address'),('Download','network.download_bps'),('Upload','network.upload_bps'),('Received total','network.received_bytes'),('Transmitted total','network.transmitted_bytes')], 'STORAGE':[('Root filesystem','storage.0.mount'),('Capacity','storage.0.total_bytes'),('Used','storage.0.used_bytes'),('Available','storage.0.available_bytes'),('Utilization','storage.0.usage_percent')], 'SYSTEM':[('Hostname','system.hostname'),('Distribution','system.os'),('Kernel','system.kernel'),('Architecture','system.architecture'),('Uptime','system.uptime_seconds'),('Timestamp','system.timestamp')]}[title]
     def _build_detail(self,title):
-        page=QWidget(); v=QVBoxLayout(page); v.setContentsMargins(0,0,0,0); panel=HudPanel(title+' / LIVE DIAGNOSTICS'); pl=QVBoxLayout(panel); pl.addSpacing(22); scroll=QScrollArea(); scroll.setWidgetResizable(True); inner=QWidget(); grid=QGridLayout(inner); grid.setColumnStretch(1,1); self.page_labels.append((title,grid)); scroll.setWidget(inner); pl.addWidget(scroll); v.addWidget(panel); self.pages.addWidget(page)
+        page=QWidget(); v=QVBoxLayout(page); v.setContentsMargins(0,0,0,0); panel=HudPanel(title+' / LIVE DIAGNOSTICS'); pl=QVBoxLayout(panel); pl.addSpacing(22); scroll=QScrollArea(); scroll.setWidgetResizable(True); inner=QWidget(); grid=QGridLayout(inner); grid.setColumnStretch(1,1); self.page_labels.append((title,grid)); scroll.setWidget(inner); pl.addWidget(scroll,1)
+        if title == 'HARDWARE':
+            fan_panel=HudPanel('FAN CONTROL / CPU THERMAL'); fl=QVBoxLayout(fan_panel)
+            self.fan_temp_label=QLabel('CPU TEMPERATURE  N/A'); self.fan_label=QLabel('FAN  NOT DETECTED'); self.fan_status=QLabel('Standard Linux hwmon PWM control is required.')
+            self.fan_slider=QSlider(Qt.Horizontal); self.fan_slider.setRange(20,100); self.fan_slider.setSingleStep(5); self.fan_slider.setMinimumHeight(48); self.fan_slider.setEnabled(False)
+            self.fan_slider.valueChanged.connect(self._fan_slider_changed); self.fan_slider.sliderReleased.connect(self._apply_fan_speed)
+            fl.addWidget(self.fan_temp_label); fl.addWidget(self.fan_label); fl.addWidget(self.fan_slider); fl.addWidget(self.fan_status); pl.addWidget(fan_panel)
+        v.addWidget(panel); self.pages.addWidget(page)
     def _value(self,key):
         cur=self.data
         for bit in key.split('.'):
@@ -74,6 +82,24 @@ class MainWindow(QMainWindow):
             freq_text='N/A'
         self.cpu_freq.setText(f'FREQUENCY  {freq_text}')
         self.temp.setText('THERMAL  '+(f"{cpu['temperature_c']:.1f} °C" if cpu.get('temperature_c') is not None else 'N/A'))
+        if hasattr(self,'fan_temp_label'):
+            temperature=cpu.get('temperature_c')
+            self.fan_temp_label.setText(f'CPU TEMPERATURE  {temperature:.1f} °C' if temperature is not None else 'CPU TEMPERATURE  N/A')
+            fan=data.get('fan') or {}
+            if fan.get('available'):
+                rpm=f"{fan['rpm']} RPM" if fan.get('rpm') is not None else 'RPM N/A'
+                self.fan_label.setText(f"{fan.get('name') or 'FAN'}  {rpm}  /  {fan.get('percent')}% PWM")
+                controllable=bool(fan.get('controllable')) and not self.demo
+                self.fan_slider.setEnabled(controllable)
+                if not self.fan_slider.isSliderDown() and fan.get('percent') is not None:
+                    self.fan_slider.blockSignals(True); self.fan_slider.setValue(fan['percent']); self.fan_slider.blockSignals(False)
+                if not self.demo and not self._fan_initialised:
+                    self._fan_original_mode=fan.get('mode'); self._fan_initialised=True
+                self.fan_status.setText('Release slider to apply manual PWM speed.' if controllable else 'Fan detected; manual PWM control is unavailable or not permitted.')
+            else:
+                self.fan_label.setText('FAN  NOT DETECTED')
+                self.fan_slider.setEnabled(False)
+                self.fan_status.setText('No standard hwmon PWM fan interface detected. I²C devices are not probed.')
         self.card_labels['memory'].setText(f"{mem.get('usage_percent',0):.0f}% USED\n{fmt_bytes(mem.get('used_bytes'))} / {fmt_bytes(mem.get('total_bytes'))}")
         self.card_labels['storage'].setText(f"{stor.get('usage_percent',0):.0f}% USED\n{fmt_bytes(stor.get('used_bytes'))} / {fmt_bytes(stor.get('total_bytes'))}")
         self.card_labels['gpu'].setText(f"{data.get('gpu',{}).get('model') or 'GPU N/A'}\nFREQUENCY N/A")
@@ -85,7 +111,12 @@ class MainWindow(QMainWindow):
             while grid.count():
                 item=grid.takeAt(0); w=item.widget(); w and w.deleteLater()
             for i,(label,key) in enumerate(self._rows(title)):
-                value=self._value(key); value=fmt_bytes(value) if key.endswith('_bytes') else (f'{value:.1f} MHz' if key.endswith('_mhz') and isinstance(value,(int,float)) else str(value) if value is not None else 'N/A')
+                value=self._value(key)
+                if key == 'cpu.temperature_c' and isinstance(value,(int,float)): value=f'{value:.1f} °C'
+                elif key.endswith('_bytes'): value=fmt_bytes(value)
+                elif key.endswith('_mhz') and isinstance(value,(int,float)): value=f'{value:.1f} MHz'
+                elif value is None: value='N/A'
+                else: value=str(value)
                 a=QLabel(label.upper()); a.setStyleSheet('color:#829489;font-weight:bold'); b=QLabel(value); b.setTextInteractionFlags(Qt.TextSelectableByMouse); b.setStyleSheet('font-family:monospace;color:#76FF85')
                 grid.addWidget(a,i,0); grid.addWidget(b,i,1)
     def _demo_update(self):
@@ -96,6 +127,16 @@ class MainWindow(QMainWindow):
         if s is None:return 'N/A'
         return f'{int(s//3600)}h {int(s%3600//60)}m'
     def _tick_clock(self): self.clock.setText(time.strftime('%H:%M:%S'))
+    def _fan_slider_changed(self,value):
+        if hasattr(self,'fan_label'):
+            fan=self.data.get('fan') or {}; name=fan.get('name') or 'FAN'
+            rpm=f"{fan['rpm']} RPM" if fan.get('rpm') is not None else 'RPM N/A'
+            self.fan_label.setText(f'{name}  {rpm}  /  {value}% TARGET')
+    def _apply_fan_speed(self):
+        if self.demo or not hasattr(self,'fan_slider') or not self.fan_slider.isEnabled(): return
+        ok,error=set_fan_percent(self.fan_slider.value())
+        self._fan_mode_changed = self._fan_mode_changed or ok
+        self.fan_status.setText(f'PWM set to {self.fan_slider.value()}%.' if ok else error)
     def _nav_state(self,i):
         for j,b in enumerate(self.nav_buttons): b.setStyleSheet('color:#76FF85;border-bottom:3px solid #76FF85' if i==j else '')
     def keyPressEvent(self,e):
@@ -106,4 +147,5 @@ class MainWindow(QMainWindow):
         else:super().keyPressEvent(e)
     def closeEvent(self,e):
         if hasattr(self,'worker') and self.worker.isRunning():self.worker.stop()
+        if self._fan_mode_changed: restore_fan_mode(self._fan_original_mode)
         super().closeEvent(e)

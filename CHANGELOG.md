@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Added CPU temperature to the Hardware screen and an optional standard Linux hwmon fan control panel.
+- Fan speed adjustment is bounded to 20–100%; the original controller mode is restored on exit.
+
 ## 1.0.0
 
 - Initial public implementation of the BerryCore monitoring HUD, Linux telemetry collection, demo mode, installer, and packaging metadata.

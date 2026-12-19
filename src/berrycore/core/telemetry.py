@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 import psutil
 from .hardware import hardware_identity, cpu_model, read_text_file, run_command
+from ..monitors.fan import discover_fan
 
 def _temperature():
     candidates = []
@@ -66,5 +67,6 @@ def collect(previous_net=None, elapsed=1.0):
       "storage": [{"mount": "/", "total_bytes": disk.total, "used_bytes": disk.used, "available_bytes": disk.free, "usage_percent": disk.percent}],
       "network": {"interfaces": active, "ssid": ssid, "ip_address": ip4, "download_bps": max(0, net.bytes_recv-prev_rx)/elapsed, "upload_bps": max(0, net.bytes_sent-prev_tx)/elapsed, "received_bytes": net.bytes_recv, "transmitted_bytes": net.bytes_sent},
       "battery": _battery(),
+      "fan": discover_fan(),
       "system": {"os": osname, "kernel": platform.release(), "uptime_seconds": uptime, "hostname": platform.node(), "architecture": platform.machine(), "timestamp": time.time()}
     }
