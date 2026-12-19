@@ -1,0 +1,11 @@
+{
+  "refresh_interval": 1.0,
+  "temperature_unit": "C",
+  "warning_cpu_percent": 80,
+  "critical_cpu_percent": 95,
+  "warning_temperature_c": 75,
+  "critical_temperature_c": 85,
+  "fullscreen": null,
+  "graph_history": 60,
+  "auto_start": false
+}

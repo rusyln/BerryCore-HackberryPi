@@ -1,0 +1,102 @@
+"""Responsive square-display BerryCore application window."""
+import math, time
+from collections import deque
+from PyQt5.QtWidgets import (QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QStackedWidget,QGridLayout,QScrollArea,QFrame,QFileDialog,QMessageBox,QApplication)
+from PyQt5.QtCore import Qt,QTimer
+from PyQt5.QtGui import QFont
+from .theme import STYLESHEET, ACTIVE, MUTED
+from .widgets.gauges import CircularGauge,SegmentedProgressBar
+from .widgets.panels import HudPanel
+from .widgets.charts import SparklineChart
+from ..core.worker import MonitorWorker
+
+def fmt_bytes(n):
+    if n is None: return 'N/A'
+    units=['B','KB','MB','GB','TB']; v=float(n)
+    for u in units:
+        if v<1024 or u=='TB': return f'{v:.1f} {u}'
+        v/=1024
+
+class MainWindow(QMainWindow):
+    tabs=['OVERVIEW','HARDWARE','NETWORK','STORAGE','SYSTEM']
+    def __init__(self, demo=False, fullscreen=False, interval=1.0):
+        super().__init__(); self.demo=demo; self.started=time.monotonic(); self.data={}; self.cpu_hist=deque(maxlen=60); self.net_hist=deque(maxlen=60)
+        self.setWindowTitle('BerryCore'); self.setMinimumSize(540,600); self.resize(720,720); self.setStyleSheet(STYLESHEET)
+        root=QWidget(); self.setCentralWidget(root); outer=QVBoxLayout(root); outer.setContentsMargins(14,8,14,8); outer.setSpacing(8)
+        bar=QHBoxLayout(); logo=QLabel('▰ BERRYCORE'); logo.setStyleSheet(f'color:{ACTIVE};font-size:18px;font-weight:900'); bar.addWidget(logo); bar.addStretch()
+        self.demo_tag=QLabel('DEMO' if demo else 'LIVE'); self.demo_tag.setStyleSheet('color:#FFB020;font-weight:bold'); bar.addWidget(self.demo_tag)
+        self.clock=QLabel(); bar.addSpacing(12); bar.addWidget(self.clock); outer.addLayout(bar)
+        self.pages=QStackedWidget(); outer.addWidget(self.pages,1)
+        self.page_labels=[]
+        self._build_overview(); self._build_detail('HARDWARE',self.hardware_rows); self._build_detail('NETWORK',self.network_rows); self._build_detail('STORAGE',self.storage_rows); self._build_detail('SYSTEM',self.system_rows)
+        nav=QHBoxLayout(); self.nav_buttons=[]
+        for i,name in enumerate(self.tabs):
+            b=QPushButton(name); b.setMinimumHeight(54); b.setFocusPolicy(Qt.StrongFocus); b.clicked.connect(lambda checked=False,j=i:self.pages.setCurrentIndex(j)); nav.addWidget(b); self.nav_buttons.append(b)
+        outer.addLayout(nav); self.pages.currentChanged.connect(self._nav_state); self._nav_state(0)
+        self.timer=QTimer(self); self.timer.timeout.connect(self._tick_clock); self.timer.start(1000); self._tick_clock()
+        if demo: self.demo_timer=QTimer(self); self.demo_timer.timeout.connect(self._demo_update); self.demo_timer.start(900)
+        else:
+            self.worker=MonitorWorker(interval,self); self.worker.updated.connect(self.update_data); self.worker.start()
+        if fullscreen: self.showFullScreen()
+    def _build_overview(self):
+        page=QWidget(); v=QVBoxLayout(page); v.setContentsMargins(0,0,0,0); v.setSpacing(8)
+        identity=HudPanel('DEVICE IDENTITY'); row=QHBoxLayout(identity); self.device_label=QLabel('DETECTING HARDWARE'); self.device_label.setStyleSheet('font-size:20px;font-weight:bold;color:#76FF85'); self.soc_label=QLabel('SYSTEM / ARM64'); row.addWidget(self.device_label); row.addStretch(); row.addWidget(self.soc_label); v.addWidget(identity)
+        cpu=HudPanel('CPU TELEMETRY'); cr=QHBoxLayout(cpu); self.gauge=CircularGauge(); cr.addWidget(self.gauge); cv=QVBoxLayout(); self.cpu_model=QLabel('CPU / awaiting telemetry'); self.cpu_model.setStyleSheet('font-size:16px;color:#76FF85'); self.cpu_freq=QLabel('FREQUENCY  N/A'); self.temp=QLabel('THERMAL  N/A'); cv.addWidget(self.cpu_model); cv.addWidget(self.cpu_freq); cv.addWidget(self.temp); self.spark=SparklineChart(); cv.addWidget(self.spark); cr.addLayout(cv,1); v.addWidget(cpu,2)
+        cards=QGridLayout(); self.card_labels={}
+        for idx,(name,key) in enumerate([('MEMORY','memory'),('ROOT STORAGE','storage'),('GPU','gpu'),('SYSTEM','system')]):
+            p=HudPanel(name); lay=QVBoxLayout(p); lab=QLabel('AWAITING DATA'); lab.setStyleSheet('font-family:monospace;font-size:14px'); lay.addWidget(lab); self.card_labels[key]=lab; cards.addWidget(p,idx//2,idx%2)
+        v.addLayout(cards,2)
+        net=HudPanel('NETWORK LINK'); nr=QHBoxLayout(net); self.network_summary=QLabel('NO TELEMETRY'); nr.addWidget(self.network_summary); v.addWidget(net)
+        self.pages.addWidget(page)
+    def _build_detail(self,title,row_builder):
+        page=QWidget(); v=QVBoxLayout(page); v.setContentsMargins(0,0,0,0); panel=HudPanel(title+' / LIVE DIAGNOSTICS'); pl=QVBoxLayout(panel); pl.addSpacing(22)
+        scroll=QScrollArea(); scroll.setWidgetResizable(True); inner=QWidget(); grid=QGridLayout(inner); grid.setColumnStretch(1,1); self.page_labels.append((title,grid)); scroll.setWidget(inner); pl.addWidget(scroll); v.addWidget(panel); self.pages.addWidget(page)
+    def _rows(self,title):
+        return {'HARDWARE': [('DEVICE','device.model'),('SoC','device.soc'),('Architecture','device.architecture'),('CPU model','cpu.model'),('Logical / physical cores','cpu.cores'),('CPU frequency','cpu.frequency_mhz'),('Maximum frequency','cpu.maximum_frequency_mhz'),('Temperature','cpu.temperature_c'),('RAM total','memory.total_bytes'),('RAM available','memory.available_bytes'),('Battery','battery.percentage')], 'NETWORK':[('Interfaces','network.interfaces'),('Wi-Fi SSID','network.ssid'),('IPv4','network.ip_address'),('Download','network.download_bps'),('Upload','network.upload_bps'),('Received total','network.received_bytes'),('Transmitted total','network.transmitted_bytes')], 'STORAGE':[('Root filesystem','storage.0.mount'),('Capacity','storage.0.total_bytes'),('Used','storage.0.used_bytes'),('Available','storage.0.available_bytes'),('Utilization','storage.0.usage_percent')], 'SYSTEM':[('Hostname','system.hostname'),('Distribution','system.os'),('Kernel','system.kernel'),('Architecture','system.architecture'),('Uptime','system.uptime_seconds'),('Timestamp','system.timestamp')]}[title]
+    def _build_detail(self,title,row_builder):
+        page=QWidget(); v=QVBoxLayout(page); v.setContentsMargins(0,0,0,0); panel=HudPanel(title+' / LIVE DIAGNOSTICS'); pl=QVBoxLayout(panel); pl.addSpacing(22); scroll=QScrollArea(); scroll.setWidgetResizable(True); inner=QWidget(); grid=QGridLayout(inner); grid.setColumnStretch(1,1); self.page_labels.append((title,grid)); scroll.setWidget(inner); pl.addWidget(scroll); v.addWidget(panel); self.pages.addWidget(page)
+    def _value(self,key):
+        cur=self.data
+        for bit in key.split('.'):
+            try: cur=cur[int(bit)] if isinstance(cur,list) else cur.get(bit)
+            except (IndexError,AttributeError,TypeError): return None
+        return cur
+    def update_data(self,data):
+        self.data=data; cpu=data.get('cpu',{}); mem=data.get('memory',{}); stor=(data.get('storage') or [{}])[0]; net=data.get('network',{}); device=data.get('device',{})
+        usage=cpu.get('usage_percent') or 0; self.gauge.setValue(usage); self.cpu_hist.append(usage); self.spark.setValues(self.cpu_hist)
+        self.device_label.setText((device.get('model') or 'LINUX DEVICE').upper()); self.soc_label.setText(f"{device.get('soc') or 'SOC N/A'} / {device.get('architecture') or 'ARCH N/A'}")
+        self.cpu_model.setText(cpu.get('model') or 'CPU MODEL / N/A'); self.cpu_freq.setText(f"FREQUENCY  {cpu.get('frequency_mhz'):.0f} / {cpu.get('maximum_frequency_mhz'):.0f} MHz" if cpu.get('frequency_mhz') and cpu.get('maximum_frequency_mhz') else f"FREQUENCY  {cpu.get('frequency_mhz') or 'N/A'} MHz")
+        self.temp.setText('THERMAL  '+(f"{cpu['temperature_c']:.1f} °C" if cpu.get('temperature_c') is not None else 'N/A'))
+        self.card_labels['memory'].setText(f"{mem.get('usage_percent',0):.0f}% USED\n{fmt_bytes(mem.get('used_bytes'))} / {fmt_bytes(mem.get('total_bytes'))}")
+        self.card_labels['storage'].setText(f"{stor.get('usage_percent',0):.0f}% USED\n{fmt_bytes(stor.get('used_bytes'))} / {fmt_bytes(stor.get('total_bytes'))}")
+        self.card_labels['gpu'].setText(f"{data.get('gpu',{}).get('model') or 'GPU N/A'}\nFREQUENCY N/A")
+        self.card_labels['system'].setText(f"UPTIME {self._uptime(data.get('system',{}).get('uptime_seconds'))}\n{data.get('system',{}).get('os') or 'OS N/A'}")
+        self.network_summary.setText(f"{net.get('ssid') or ', '.join(net.get('interfaces') or []) or 'NO LINK'}     ↓ {fmt_bytes(net.get('download_bps'))}/s     ↑ {fmt_bytes(net.get('upload_bps'))}/s")
+        self._populate_detail()
+    def _populate_detail(self):
+        for title,grid in self.page_labels:
+            while grid.count():
+                item=grid.takeAt(0); w=item.widget(); w and w.deleteLater()
+            for i,(label,key) in enumerate(self._rows(title)):
+                value=self._value(key); value=fmt_bytes(value) if key.endswith('_bytes') else (f'{value:.1f} MHz' if key.endswith('_mhz') and isinstance(value,(int,float)) else str(value) if value is not None else 'N/A')
+                a=QLabel(label.upper()); a.setStyleSheet('color:#829489;font-weight:bold'); b=QLabel(value); b.setTextInteractionFlags(Qt.TextSelectableByMouse); b.setStyleSheet('font-family:monospace;color:#76FF85')
+                grid.addWidget(a,i,0); grid.addWidget(b,i,1)
+    def _demo_update(self):
+        t=time.monotonic()-self.started; cpu=35+25*math.sin(t/5); temp=48+4*math.sin(t/9)
+        self.update_data({'device':{'model':'Hackberry Pi','soc':'BCM2712 / Compute Module 5','architecture':'aarch64'},'cpu':{'model':'4× Cortex-A76','cores':4,'usage_percent':cpu,'frequency_mhz':1200+cpu*12,'maximum_frequency_mhz':2400,'temperature_c':temp},'memory':{'total_bytes':8*1024**3,'used_bytes':3.1*1024**3,'available_bytes':4.9*1024**3,'usage_percent':38},'storage':[{'mount':'/','total_bytes':64*1024**3,'used_bytes':21*1024**3,'available_bytes':43*1024**3,'usage_percent':33}], 'gpu':{'model':'VideoCore VII'},'system':{'os':'DEMO SYSTEM','hostname':'berrycore-demo','kernel':'N/A','architecture':'aarch64','uptime_seconds':4821},'network':{'interfaces':['wlan0'],'ssid':'DEMO-NET','download_bps':102400,'upload_bps':8192,'received_bytes':1024**3,'transmitted_bytes':120*1024**2,'ip_address':'192.0.2.1'},'battery':{'available':False}})
+    @staticmethod
+    def _uptime(s):
+        if s is None:return 'N/A'
+        return f'{int(s//3600)}h {int(s%3600//60)}m'
+    def _tick_clock(self): self.clock.setText(time.strftime('%H:%M:%S'))
+    def _nav_state(self,i):
+        for j,b in enumerate(self.nav_buttons): b.setStyleSheet('color:#76FF85;border-bottom:3px solid #76FF85' if i==j else '')
+    def keyPressEvent(self,e):
+        if Qt.Key_1<=e.key()<=Qt.Key_5:self.pages.setCurrentIndex(e.key()-Qt.Key_1)
+        elif e.key()==Qt.Key_F11:self.showNormal() if self.isFullScreen() else self.showFullScreen()
+        elif e.key()==Qt.Key_Escape and self.isFullScreen():self.showNormal()
+        elif e.key()==Qt.Key_Q and e.modifiers() & Qt.ControlModifier:self.close()
+        else:super().keyPressEvent(e)
+    def closeEvent(self,e):
+        if hasattr(self,'worker') and self.worker.isRunning():self.worker.stop()
+        super().closeEvent(e)

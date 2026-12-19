@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "berrycore-hud"
+version = "1.0.0"
+description = "Lightweight hardware monitoring HUD for Hackberry Pi and Linux"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {file = "LICENSE"}
+authors = [{name = "BerryCore contributors"}]
+dependencies = ["psutil>=5.9,<8"]
+classifiers = ["Environment :: X11 Applications :: Qt", "Operating System :: POSIX :: Linux", "Programming Language :: Python :: 3"]
+
+[project.optional-dependencies]
+qt = ["PyQt5>=5.15,<6"]
+dev = ["pytest>=7,<9", "pytest-qt>=4,<5", "pytest-cov>=4,<7", "ruff>=0.4,<1", "build>=1,<2", "twine>=5,<7", "PyQt5>=5.15,<6"]
+
+[project.scripts]
+berrycore = "berrycore.app:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+berrycore = ["config/*.json", "assets/**/*"]

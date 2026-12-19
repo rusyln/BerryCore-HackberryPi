@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=BerryCore
+Comment=Hackberry Pi Hardware Monitoring HUD
+Exec=berrycore
+Icon=berrycore
+Terminal=false
+Type=Application
+Categories=System;Monitor;Utility;
