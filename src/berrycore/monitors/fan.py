@@ -1,7 +1,13 @@
-"""Safe access to Linux hwmon PWM fan controls (no I2C probing)."""
+"""Hackberry/CM5 fan control through the Raspberry Pi cooling_fan driver.
+
+The HackberryPi base board does not define a fan I2C protocol. CM5 active
+coolers use the CM5 PWM fan signal; when the kernel driver is enabled Linux
+publishes it below /sys/devices/platform/cooling_fan/hwmon. We intentionally
+target only that device instead of whichever generic hwmon PWM appears first.
+"""
 from pathlib import Path
 
-HWMON = Path('/sys/class/hwmon')
+FAN_DEVICE = Path('/sys/devices/platform/cooling_fan/hwmon')
 
 def _read(path):
     try:
@@ -10,43 +16,39 @@ def _read(path):
         return None
 
 def discover_fan():
-    """Return the first hwmon PWM channel paired with a fan tachometer."""
+    """Return the CM5 platform cooling fan, if the kernel exposes it."""
     try:
-        devices = sorted(HWMON.glob('hwmon*'))
+        devices = sorted(FAN_DEVICE.glob('hwmon*'))
     except OSError:
         return None
     for device in devices:
-        name = _read(device / 'name') or device.name
-        for pwm in sorted(device.glob('pwm[0-9]*')):
-            suffix = pwm.name[3:]
-            if not suffix.isdigit() or not pwm.is_file():
-                continue
-            rpm_path = device / f'fan{suffix}_input'
-            enable_path = device / f'{pwm.name}_enable'
-            try:
-                value = int(_read(pwm))
-                enable = int(_read(enable_path)) if enable_path.exists() else None
-                rpm_text = _read(rpm_path)
-                rpm = int(rpm_text) if rpm_text is not None else None
-            except (TypeError, ValueError):
-                continue
-            return {
-                'available': True,
-                'name': name,
-                'pwm_path': str(pwm),
-                'enable_path': str(enable_path) if enable_path.exists() else None,
-                'rpm': rpm,
-                'pwm': value,
-                'percent': round(value * 100 / 255),
-                'mode': enable,
-                'controllable': pwm.exists() and enable_path.exists(),
-                'error': None,
-            }
+        pwm = device / 'pwm1'
+        enable_path = device / 'pwm1_enable'
+        rpm_path = device / 'fan1_input'
+        try:
+            value = int(_read(pwm))
+            enable = int(_read(enable_path)) if enable_path.exists() else None
+            rpm_text = _read(rpm_path)
+            rpm = int(rpm_text) if rpm_text is not None else None
+        except (TypeError, ValueError):
+            continue
+        return {
+            'available': True,
+            'name': _read(device / 'name') or 'CM5 cooling_fan',
+            'pwm_path': str(pwm),
+            'enable_path': str(enable_path) if enable_path.exists() else None,
+            'rpm': rpm,
+            'pwm': value,
+            'percent': round(value * 100 / 255),
+            'mode': enable,
+            'controllable': pwm.exists() and enable_path.exists(),
+            'error': None,
+        }
     return {'available': False, 'name': None, 'rpm': None, 'pwm': None,
             'percent': None, 'mode': None, 'controllable': False, 'error': None}
 
 def set_fan_percent(percent):
-    """Set a discovered fan to a user-requested 0..100% manual PWM level.
+    """Set the CM5 platform fan to a user-requested manual PWM level.
 
     Only writes standard hwmon PWM nodes. Caller must run unprivileged; a
     permission error is returned to the UI rather than escalating privileges.
@@ -61,8 +63,13 @@ def set_fan_percent(percent):
         return False, 'The detected fan does not expose a standard manual PWM control.'
     pwm_path = Path(fan['pwm_path'])
     enable_path = Path(fan['enable_path'])
-    # Keep writes constrained to the discovered sysfs class and expected names.
-    if pwm_path.parent.parent != HWMON or not pwm_path.name.startswith('pwm'):
+    # Keep writes constrained to the known platform driver and its one channel.
+    try:
+        pwm_path.resolve(strict=True).relative_to(FAN_DEVICE.resolve(strict=True))
+        enable_path.resolve(strict=True).relative_to(FAN_DEVICE.resolve(strict=True))
+    except (OSError, ValueError):
+        return False, 'The fan control path did not pass validation.'
+    if pwm_path.name != 'pwm1' or enable_path.name != 'pwm1_enable':
         return False, 'The fan control path did not pass validation.'
     try:
         enable_path.write_text('1', encoding='ascii')  # Linux hwmon manual PWM mode.
@@ -79,6 +86,8 @@ def restore_fan_mode(mode):
     if not fan or not fan.get('enable_path'):
         return
     try:
-        Path(fan['enable_path']).write_text(str(int(mode)), encoding='ascii')
+        enable_path = Path(fan['enable_path'])
+        enable_path.resolve(strict=True).relative_to(FAN_DEVICE.resolve(strict=True))
+        enable_path.write_text(str(int(mode)), encoding='ascii')
     except (OSError, ValueError):
         pass

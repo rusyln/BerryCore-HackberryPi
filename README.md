@@ -76,7 +76,7 @@ Settings are stored at `~/.config/berrycore/settings.json`; defaults are in `src
 
 ## Known limits
 
-Fan adjustment is available only when Linux exposes the controller under `/sys/class/hwmon` with standard PWM and mode files; BerryCore does not guess I²C addresses or protocols. Fan control may be unavailable or denied by permissions on a particular installation. Speed is limited to 20–100% to avoid stopping the fan. The app restores the fan controller mode it observed at startup when it exits after changing speed. Other advanced fields (GPU clocks/driver, throttling flags, Wi-Fi signal/channel/frequency, per-device physical storage and disk I/O rates, report export, and settings UI) depend on platform-specific interfaces and are not yet implemented. The UI has not been physically checked for 720×720 readability on Hackberry Pi hardware. Qt5 is required; install it through the distro package on ARM systems.
+Fan adjustment targets the CM5 platform `cooling_fan` hwmon device when the kernel exposes it; BerryCore does not guess I²C addresses or protocols. Fan control may be unavailable or denied by permissions on a particular installation. Speed is limited to 20–100% to avoid stopping the fan. The app restores the controller mode it observed at startup when it exits after changing speed. Other advanced fields (GPU clocks/driver, throttling flags, Wi-Fi signal/channel/frequency, per-device physical storage and disk I/O rates, report export, and settings UI) depend on platform-specific interfaces and are not yet implemented. The UI has not been physically checked for 720×720 readability on Hackberry Pi hardware. Qt5 is required; install it through the distro package on ARM systems.
 
 ## Development
 

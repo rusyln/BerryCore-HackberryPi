@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Stabilized fan discovery by targeting the CM5 `cooling_fan` platform device instead of selecting arbitrary hwmon PWM channels.
+- Made fan tachometer data optional and clarified manual/automatic controller mode in the UI.
+
 ## 1.1.0
 
 - Added CPU temperature to the Hardware screen and an optional standard Linux hwmon fan control panel.

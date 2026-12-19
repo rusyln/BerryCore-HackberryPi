@@ -88,14 +88,15 @@ class MainWindow(QMainWindow):
             fan=data.get('fan') or {}
             if fan.get('available'):
                 rpm=f"{fan['rpm']} RPM" if fan.get('rpm') is not None else 'RPM N/A'
-                self.fan_label.setText(f"{fan.get('name') or 'FAN'}  {rpm}  /  {fan.get('percent')}% PWM")
+                mode={1:'MANUAL',2:'AUTO',0:'OFF'}.get(fan.get('mode'),'MODE N/A')
+                self.fan_label.setText(f"{fan.get('name') or 'FAN'}  {rpm}  /  {fan.get('percent')}% PWM  /  {mode}")
                 controllable=bool(fan.get('controllable')) and not self.demo
                 self.fan_slider.setEnabled(controllable)
                 if not self.fan_slider.isSliderDown() and fan.get('percent') is not None:
                     self.fan_slider.blockSignals(True); self.fan_slider.setValue(fan['percent']); self.fan_slider.blockSignals(False)
                 if not self.demo and not self._fan_initialised:
                     self._fan_original_mode=fan.get('mode'); self._fan_initialised=True
-                self.fan_status.setText('Release slider to apply manual PWM speed.' if controllable else 'Fan detected; manual PWM control is unavailable or not permitted.')
+                self.fan_status.setText('Release slider to apply manual PWM speed. Automatic mode is restored when BerryCore exits.' if controllable else 'Fan detected; manual PWM control is unavailable or not permitted.')
             else:
                 self.fan_label.setText('FAN  NOT DETECTED')
                 self.fan_slider.setEnabled(False)
@@ -131,7 +132,8 @@ class MainWindow(QMainWindow):
         if hasattr(self,'fan_label'):
             fan=self.data.get('fan') or {}; name=fan.get('name') or 'FAN'
             rpm=f"{fan['rpm']} RPM" if fan.get('rpm') is not None else 'RPM N/A'
-            self.fan_label.setText(f'{name}  {rpm}  /  {value}% TARGET')
+            mode={1:'MANUAL',2:'AUTO',0:'OFF'}.get(fan.get('mode'),'MODE N/A')
+            self.fan_label.setText(f'{name}  {rpm}  /  {value}% TARGET  /  {mode}')
     def _apply_fan_speed(self):
         if self.demo or not hasattr(self,'fan_slider') or not self.fan_slider.isEnabled(): return
         ok,error=set_fan_percent(self.fan_slider.value())
