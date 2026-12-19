@@ -183,14 +183,14 @@ class MainWindow(QMainWindow):
         panel_layout.addWidget(app_card); panel_layout.addStretch(1); layout.addWidget(panel); self.pages.addWidget(page)
         self._refresh_telegram_state()
     def _telegram_installed(self):
-        return bool(shutil.which('telegram-desktop'))
+        return bool(shutil.which('telegram-desktop') or Path('/usr/bin/telegram-desktop').is_file())
     def _refresh_telegram_state(self):
         installed=self._telegram_installed()
         self.telegram_button.setText('LAUNCH TELEGRAM' if installed else 'INSTALL TELEGRAM')
         self.telegram_status.setText('Installed on this system.' if installed else 'Not installed · available from APT when enabled for this OS.')
     def _telegram_action(self):
         if self._telegram_installed():
-            executable=shutil.which('telegram-desktop')
+            executable=shutil.which('telegram-desktop') or '/usr/bin/telegram-desktop'
             if executable: QProcess.startDetached(executable,[])
             else: self.telegram_status.setText('Telegram is installed but its launcher was not found.')
             return
@@ -200,19 +200,35 @@ class MainWindow(QMainWindow):
             return
         answer=QMessageBox.question(self,'Install Telegram Desktop','Install telegram-desktop from the configured APT repositories? The system will request administrator approval.',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
         if answer != QMessageBox.Yes: return
-        self.telegram_button.setEnabled(False); self.telegram_status.setText('Waiting for system authorization and APT…')
-        self.app_install_process=QProcess(self); self.app_install_process.setProcessChannelMode(QProcess.MergedChannels)
-        self.app_install_process.readyReadStandardOutput.connect(self._read_install_output)
-        self.app_install_process.finished.connect(self._telegram_install_finished)
-        self.app_install_process.errorOccurred.connect(lambda _error:self.telegram_status.setText('Could not start the package installer.'))
-        self.app_install_process.start(pkexec,[apt_get,'install','-y','--no-install-recommends','telegram-desktop'])
-    def _read_install_output(self):
-        output=bytes(self.app_install_process.readAllStandardOutput()).decode('utf-8','replace').strip()
-        if output: self.telegram_status.setText(output[-220:])
-    def _telegram_install_finished(self,exit_code,_exit_status):
+        self.telegram_button.setEnabled(False); self.telegram_status.setText('Refreshing APT package lists… system authorization may be requested.')
+        self._apt_get=apt_get; self._pkexec=pkexec; self._apt_output=''
+        self._start_apt_stage('update')
+    def _start_apt_stage(self,stage):
+        process=QProcess(self); process.setProcessChannelMode(QProcess.MergedChannels)
+        process.readyReadStandardOutput.connect(lambda p=process:self._read_install_output(p))
+        process.finished.connect(lambda code,status,s=stage:self._telegram_install_finished(s,code,status))
+        process.errorOccurred.connect(lambda _error:self.telegram_status.setText('Could not start the APT package manager.'))
+        self.app_install_process=process
+        args=[self._apt_get,'update'] if stage == 'update' else [self._apt_get,'install','-y','--no-install-recommends','telegram-desktop']
+        process.start(self._pkexec,args)
+    def _read_install_output(self,process):
+        output=bytes(process.readAllStandardOutput()).decode('utf-8','replace').strip()
+        if output:
+            self._apt_output=(self._apt_output+'\n'+output)[-2000:]
+            self.telegram_status.setText(output[-220:])
+    def _telegram_install_finished(self,stage,exit_code,_exit_status):
+        if stage == 'update' and exit_code == 0:
+            self.telegram_status.setText('Package lists refreshed. Installing Telegram Desktop…')
+            self._apt_output=''
+            self._start_apt_stage('install')
+            return
         self.telegram_button.setEnabled(True); self._refresh_telegram_state()
-        if exit_code == 0 and self._telegram_installed(): self.telegram_status.setText('Telegram Desktop installed. Use LAUNCH TELEGRAM to open it.')
-        elif exit_code != 0: self.telegram_status.setText('Installation did not complete. Check APT sources, network access, and authorization.')
+        if stage == 'install' and exit_code == 0 and self._telegram_installed():
+            self.telegram_status.setText('Telegram Desktop installed. Use LAUNCH TELEGRAM to open it.')
+        else:
+            detail=' '.join(self._apt_output.splitlines()[-3:])
+            cause=detail[-380:] if detail else 'No package manager output was returned.'
+            self.telegram_status.setText(f'APT {stage} failed (exit {exit_code}): {cause}')
     def _sync_clock(self):
         pkexec=shutil.which('pkexec'); timedatectl=shutil.which('timedatectl')
         if not pkexec or not timedatectl:

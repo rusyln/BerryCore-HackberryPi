@@ -9,3 +9,11 @@ def test_collect_schema():
     assert {'device','cpu','memory','gpu','storage','network','battery','system'} <= data.keys()
     assert isinstance(data['cpu']['per_core_usage'], list)
     assert isinstance(data['storage'], list)
+
+def test_collect_tolerates_unavailable_cpu_frequency(monkeypatch):
+    def unsupported_frequency():
+        raise SystemError('frequency data unavailable')
+    monkeypatch.setattr('berrycore.core.telemetry.psutil.cpu_freq', unsupported_frequency)
+    data = collect()
+    assert data['cpu']['frequency_mhz'] is None
+    assert data['cpu']['maximum_frequency_mhz'] is None

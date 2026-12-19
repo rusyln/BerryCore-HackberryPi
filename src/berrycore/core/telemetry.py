@@ -35,7 +35,11 @@ def _battery():
     return {"available": False, "percentage": None, "charging": None}
 
 def collect(previous_net=None, elapsed=1.0):
-    freq = psutil.cpu_freq()
+    try:
+        freq = psutil.cpu_freq()
+    except (OSError, RuntimeError, SystemError, ValueError, psutil.Error):
+        # Some platforms (including macOS) may expose no usable frequency data.
+        freq = None
     vm = psutil.virtual_memory()
     disk = psutil.disk_usage('/')
     net = psutil.net_io_counters()

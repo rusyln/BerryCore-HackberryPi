@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Fixed CI by tolerating platforms where psutil cannot read CPU frequency and updating the UI screen-count assertion for the Apps screen.
+- Improved Telegram installation by refreshing APT metadata first and showing package-manager errors in the Apps screen.
+
 ## 1.3.0
 
 - Fixed device identity overlap by placing the model and SoC/architecture on separate wrapped lines.

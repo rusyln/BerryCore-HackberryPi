@@ -79,7 +79,7 @@ These controls require the CM5 `cooling_fan` driver and writable PWM sysfs permi
 
 SSID is hidden in the Network Link panel until **SHOW SSID** is selected; the Network screen has the same toggle. **System → Sync Clock From Network** enables the system NTP service through a graphical authorization prompt when available. The clock display uses the device's current local time and timezone.
 
-The **Apps** screen can install or launch Telegram Desktop using configured APT repositories. The package is listed in Kali's [package tracker](https://pkg.kali.org/pkg/telegram-desktop). Installation requires `apt-get`, `pkexec`, network access, and administrator approval. BerryCore does not update repositories or upgrade the OS automatically.
+The **Apps** screen can install or launch Telegram Desktop using configured APT repositories. The package is listed in Kali's [package tracker](https://pkg.kali.org/pkg/telegram-desktop). Installation requires `apt-get`, `pkexec`, network access, and administrator approval. When you choose Install, BerryCore refreshes APT package lists and installs Telegram; it does not upgrade the OS.
 
 In **System → Startup**, turn on **Start BerryCore automatically when I log in** to create a user-local XDG autostart entry. It is off by default.
 
